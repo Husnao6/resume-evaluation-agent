@@ -1,0 +1,11 @@
+{
+    "candidate":  {
+                      "candidate_reference":  "synthetic-candidate-001",
+                      "resume":  "Synthetic example resume: backend developer with four years of professional experience using Python, FastAPI, PostgreSQL, Git, REST APIs and Docker. This profile is fictional and contains no personal data.",
+                      "candidate_name":  "Synthetic Candidate"
+                  },
+    "job":  {
+                "description":  "Required: Python, FastAPI, PostgreSQL, Git, REST APIs and at least two years of backend experience.",
+                "title":  "Python Backend Developer"
+            }
+}

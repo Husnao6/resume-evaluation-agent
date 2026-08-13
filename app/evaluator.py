@@ -4,7 +4,7 @@ import json
 import re
 from abc import ABC, abstractmethod
 
-from openai import OpenAI
+from openai import AzureOpenAI, OpenAI
 
 from app.config import Settings
 from app.schemas import EvaluationDecision, ImprovementAdvice, ImprovementItem
@@ -29,7 +29,7 @@ Decision policy:
 
 class Evaluator(ABC):
     @abstractmethod
-    def evaluate(self, job_title: str, job_description: str, resume: dict) -> EvaluationDecision:
+    def evaluate(self, job_title: str, job_description: str, resume: str | dict) -> EvaluationDecision:
         raise NotImplementedError
 
 
@@ -40,7 +40,7 @@ class OpenAIEvaluator(Evaluator):
         self.client = OpenAI(api_key=settings.openai_api_key)
         self.model = settings.openai_model
 
-    def evaluate(self, job_title: str, job_description: str, resume: dict) -> EvaluationDecision:
+    def evaluate(self, job_title: str, job_description: str, resume: str | dict) -> EvaluationDecision:
         response = self.client.responses.parse(
             model=self.model,
             input=[
@@ -63,6 +63,51 @@ class OpenAIEvaluator(Evaluator):
         return response.output_parsed
 
 
+class AzureOpenAIEvaluator(Evaluator):
+    def __init__(self, settings: Settings) -> None:
+        required = {
+            "AZURE_OPENAI_ENDPOINT": settings.azure_openai_endpoint,
+            "AZURE_OPENAI_API_KEY": settings.azure_openai_api_key,
+            "AZURE_OPENAI_API_VERSION": settings.azure_openai_api_version,
+            "AZURE_OPENAI_DEPLOYMENT": settings.azure_openai_deployment,
+        }
+        missing = [name for name, value in required.items() if not value]
+        if missing:
+            raise RuntimeError(
+                "Missing Azure OpenAI configuration: " + ", ".join(missing)
+            )
+        self.client = AzureOpenAI(
+            api_key=settings.azure_openai_api_key,
+            azure_endpoint=settings.azure_openai_endpoint,
+            api_version=settings.azure_openai_api_version,
+            timeout=180.0,
+            max_retries=2,
+        )
+        self.deployment = settings.azure_openai_deployment
+
+    def evaluate(self, job_title: str, job_description: str, resume: str | dict) -> EvaluationDecision:
+        response = self.client.responses.parse(
+            model=self.deployment,
+            input=[
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {
+                    "role": "user",
+                    "content": json.dumps(
+                        {
+                            "job": {"title": job_title, "description": job_description},
+                            "resume": resume,
+                        },
+                        ensure_ascii=False,
+                    ),
+                },
+            ],
+            text_format=EvaluationDecision,
+        )
+        if response.output_parsed is None:
+            raise RuntimeError("Azure OpenAI did not return a parsed evaluation")
+        return response.output_parsed
+
+
 class MockEvaluator(Evaluator):
     """Deterministic evaluator for local development and automated tests only."""
 
@@ -71,9 +116,9 @@ class MockEvaluator(Evaluator):
         "have", "has", "job", "role", "work", "years", "experience", "required", "preferred",
     }
 
-    def evaluate(self, job_title: str, job_description: str, resume: dict) -> EvaluationDecision:
+    def evaluate(self, job_title: str, job_description: str, resume: str | dict) -> EvaluationDecision:
         job_text = f"{job_title} {job_description}".lower()
-        resume_text = json.dumps(resume, ensure_ascii=False).lower()
+        resume_text = (resume if isinstance(resume, str) else json.dumps(resume, ensure_ascii=False)).lower()
         keywords = {
             word for word in re.findall(r"[a-z][a-z0-9.+#-]{2,}", job_text)
             if word not in self.STOP_WORDS
@@ -113,7 +158,8 @@ class MockEvaluator(Evaluator):
 def build_evaluator(settings: Settings) -> Evaluator:
     if settings.evaluator_mode == "mock":
         return MockEvaluator()
-    if settings.evaluator_mode != "openai":
-        raise RuntimeError("EVALUATOR_MODE must be either 'openai' or 'mock'")
-    return OpenAIEvaluator(settings)
-
+    if settings.evaluator_mode == "openai":
+        return OpenAIEvaluator(settings)
+    if settings.evaluator_mode == "azure_openai":
+        return AzureOpenAIEvaluator(settings)
+    raise RuntimeError("EVALUATOR_MODE must be 'openai', 'azure_openai', or 'mock'")

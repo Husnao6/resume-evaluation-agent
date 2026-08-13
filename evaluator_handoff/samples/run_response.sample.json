@@ -1,0 +1,19 @@
+{
+  "run_id": "run_42769583e37e",
+  "status": "completed",
+  "total_applications": 1,
+  "processed_applications": 1,
+  "results": [
+    {
+      "flag": "approve",
+      "improve": null,
+      "result_description": "The resume demonstrates sufficient job-related evidence for the role under the mock evaluation policy.",
+      "score": 81,
+      "confidence": 0.88,
+      "application_id": "app_4c4d5d8765ee"
+    }
+  ],
+  "tools_used": [
+    "evaluator.evaluate"
+  ]
+}

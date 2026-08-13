@@ -1,6 +1,8 @@
 # Resume Evaluation Agent API
 
-An English-language FastAPI service that evaluates JSON resumes against job descriptions and returns autonomous `approve` or `reject` decisions. Swagger UI is available at `/docs`.
+An English-language FastAPI service that evaluates full-text resumes against job descriptions and returns autonomous `approve` or `reject` decisions. Swagger UI is available at `/docs`.
+
+The assigned host URL is `http://localhost:8001` (Swagger: `http://localhost:8001/docs`). From another Docker container, use `http://host.docker.internal:8001`.
 
 ## Decision policy
 
@@ -31,6 +33,7 @@ GET    /evaluation-runs/{run_id}
 GET    /evaluation-runs/{run_id}/results
 
 GET    /health
+POST   /run
 ```
 
 `candidate_reference` is unique within a job. Repeating the same candidate reference for the same job returns `409 Conflict`; the same candidate may still apply to a different job.
@@ -55,6 +58,8 @@ GET    /health
   ]
 }
 ```
+
+`POST /run` accepts one job plus one candidate (including `candidate_name` and the complete resume as text), always creates a new unique `run_id`, and accepts repeated identical requests. Read the decision from `results[0].flag` and the reason from `results[0].result_description`. The response also includes `tools_used` in execution order. Every JSONL runtime event for that call has the same `run_id` and its own unique `event_id`.
 
 Rejected applications return structured advice:
 
@@ -99,7 +104,7 @@ Rejected applications return structured advice:
    docker compose up --build
    ```
 
-4. Open [http://localhost:8000/docs](http://localhost:8000/docs).
+4. Open [http://localhost:8001/docs](http://localhost:8001/docs).
 
 Do not commit `.env` or API keys.
 
@@ -121,7 +126,7 @@ python -m venv .venv
 pip install -r requirements-dev.txt
 set EVALUATOR_MODE=mock
 set DATABASE_PATH=resume_agent.db
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --port 8001
 ```
 
 Use `EVALUATOR_MODE=mock` only for development and tests. It performs deterministic keyword matching and is not a hiring-quality evaluator.

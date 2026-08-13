@@ -14,6 +14,7 @@ from app.schemas import (
     JobCreate,
     JobRead,
     RunResults,
+    RunRequest,
     RunStatus,
 )
 from app.service import DuplicateApplicationError, ResumeAgentService
@@ -24,7 +25,7 @@ def create_app(database_path: str | None = None, evaluator=None) -> FastAPI:
     database = Database(database_path or settings.database_path)
     database.initialize()
     selected_evaluator = evaluator or build_evaluator(settings)
-    service = ResumeAgentService(database, selected_evaluator)
+    service = ResumeAgentService(database, selected_evaluator, settings.execution_log_dir, settings.agent_id)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -94,6 +95,14 @@ def create_app(database_path: str | None = None, evaluator=None) -> FastAPI:
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"Evaluation failed: {exc}") from exc
 
+    @app.post("/run", response_model=RunResults, tags=["Evaluation"])
+    def run_once(payload: RunRequest, svc: ResumeAgentService = Depends(get_service)):
+        """Evaluate one job and one full-text resume; identical requests are always accepted."""
+        try:
+            return svc.run_once(payload)
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Evaluation failed: {exc}") from exc
+
     @app.get("/evaluation-runs/{run_id}", response_model=RunStatus, tags=["Evaluation"])
     def get_run(run_id: str, svc: ResumeAgentService = Depends(get_service)):
         try:
@@ -117,7 +126,16 @@ def create_app(database_path: str | None = None, evaluator=None) -> FastAPI:
             database_status = "unavailable"
         if settings.evaluator_mode == "mock":
             model_status = "mock"
-        elif settings.openai_api_key:
+        elif settings.evaluator_mode == "openai" and settings.openai_api_key:
+            model_status = "configured"
+        elif settings.evaluator_mode == "azure_openai" and all(
+            (
+                settings.azure_openai_endpoint,
+                settings.azure_openai_api_key,
+                settings.azure_openai_api_version,
+                settings.azure_openai_deployment,
+            )
+        ):
             model_status = "configured"
         else:
             model_status = "unavailable"
