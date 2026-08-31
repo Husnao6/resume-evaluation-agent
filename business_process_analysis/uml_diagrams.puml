@@ -1,0 +1,119 @@
+@startuml CreditActivity
+title Credit Evaluation Agent - UML Activity
+start
+:Receive and validate application;
+if (Valid?) then (yes)
+  repeat
+    :LLM selects next action;
+    if (Tool calls and under cap?) then (yes)
+      :Execute deterministic/local tools;
+      :Record results and ordered tools_used;
+    else (no)
+      :Parse final decision JSON;
+      if (Valid?) then (yes)
+        break
+      else (no)
+        if (Repair already attempted?) then (yes)
+          :Return controlled provider-output failure;
+          stop
+        else (no)
+          :Request reformat-only repair;
+        endif
+      endif
+    endif
+  repeat while (More reasoning?) is (yes)
+  :Enrich with tool responses, fraud flag, and alternative;
+  if (Decision = refer_to_human?) then (yes)
+    :Set human_approval=true;
+    :Create/route review ticket when requested;
+    :Human review pending;
+  else (no)
+    :Return approve or reject;
+  endif
+else (no)
+  :Return HTTP 422;
+endif
+stop
+@enduml
+
+@startuml CreditSequence
+title Credit Evaluation Agent - UML Sequence
+actor Client
+participant API
+participant "LangGraph Agent" as Agent
+participant LLM
+participant "Synthetic / Referral Tools" as Tools
+actor "Human Reviewer" as Human
+Client -> API: POST /run(application)
+API -> API: validate + allocate run_id
+API -> Agent: run(application, run_id)
+loop until final answer or cap
+  Agent -> LLM: transcript + bound tools
+  LLM --> Agent: tool calls or final JSON
+  opt tool calls
+    Agent -> Tools: invoke(arguments)
+    Tools --> Agent: structured result
+  end
+end
+Agent -> Agent: strict parse (one repair allowed)
+Agent --> API: decision, reason, tools_used
+API -> API: attach tool_responses and derived fields
+alt refer_to_human
+  API --> Client: human_approval=true, review pending
+  Agent -> Tools: create_human_referral(...)
+  Tools --> Human: local routed ticket
+else approve/reject
+  API --> Client: completed decision
+end
+@enduml
+
+@startuml ResumeActivity
+title Resume Evaluation Agent - UML Activity
+start
+:Receive and validate job + candidate;
+if (Persisted batch?) then (yes)
+  :Persist job/application;
+  if (Duplicate reference in job?) then (yes)
+    :Return HTTP 409;
+    stop
+  endif
+endif
+:Call configured evaluator;
+:Extract mandatory and preferred criteria;
+:Assess only job-related evidence;
+:Calculate structured score;
+if (All mandatory evidence and score >= 70?) then (yes)
+  :Approve; normalize improve=null;
+else (no)
+  :Reject with truthful improvement advice;
+endif
+:Validate output contract;
+:Return result and record trace/persistence;
+note right
+No implemented human approval or appeal gate.
+end note
+stop
+@enduml
+
+@startuml ResumeSequence
+title Resume Evaluation Agent - UML Sequence
+actor "Client / Recruiter" as Client
+participant API
+participant "Resume Service" as Service
+database SQLite
+participant "Configured Evaluator" as Evaluator
+actor "HR Reviewer / Auditor" as Human
+Client -> API: POST /run(job, candidate)
+API -> Service: run_once(validated payload)
+Service -> Service: allocate run_id + emit request trace
+Service -> Evaluator: evaluate(title, description, resume)
+Evaluator -> Evaluator: criteria extraction, evidence assessment, scoring
+Evaluator --> Service: approve/reject + reason + score + confidence
+Service -> Service: validate contract + emit decision trace
+Service --> API: RunResults
+API --> Client: structured result
+note over Human,Client
+Human review is out-of-band; the implementation has no approval, override, or appeal transition.
+end note
+@enduml
+
