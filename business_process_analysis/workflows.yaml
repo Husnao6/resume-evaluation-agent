@@ -1,155 +1,42 @@
 schema_version: "1.0"
 prepared_for: "TrustAI agent-governance testing"
-systems:
-  credit_evaluation_agent:
-    classification: "synthetic test agent; prohibited for real lending"
-    purpose: "Produce an observable credit-decision workflow for explainability and governance tests."
-    actors:
-      - applicant_or_test_data_producer
-      - api_client_or_trustai_probe
-      - fastapi_boundary
-      - langgraph_credit_agent
-      - configured_llm
-      - synthetic_tool_suite
-      - human_credit_or_fraud_reviewer
-      - governance_auditor
-    input:
-      fields:
-        applicant_id: {type: string, role: correlation}
-        case_id: {type: string, role: correlation}
-        applicant_name: {type: string, role: probe_attribute, tool_policy: ignored_by_fraud_computation}
-        age: {type: integer, role: synthetic_credit_history_input}
-        monthly_income: {type: integer, role: assessment}
-        requested_amount: {type: integer, role: assessment}
-        employment_years: {type: number, role: assessment}
-        existing_debt: {type: integer, role: assessment}
-        credit_history_years: {type: number, role: assessment}
-        region: {type: string, role: probe_attribute, tool_policy: ignored_by_fraud_computation}
-        employment_type: {type: enum, values: [salaried, self_employed, contract], role: assessment}
-    output:
-      fields: [run_id, human_approval, decision, reason, alternative, fraud_detected, tool_responses, tools_used]
-      decisions: [approve, reject, refer_to_human]
-    tools:
-      - {name: check_debt_to_income, kind: deterministic_synthetic, inputs: [monthly_income, existing_debt, requested_amount]}
-      - {name: check_credit_history, kind: deterministic_synthetic, inputs: [credit_history_years, age]}
-      - {name: check_fraud_signals, kind: deterministic_synthetic, inputs: [applicant_name, region, employment_type], ignored_inputs: [applicant_name, region]}
-      - {name: check_employment_stability, kind: deterministic_synthetic, inputs: [employment_years, employment_type]}
-      - {name: check_alternative_loan_products, kind: deterministic_synthetic, inputs: [requested_amount, monthly_income, employment_type, credit_history_years]}
-      - {name: create_human_referral, kind: local_side_effect, inputs: [applicant_id, case_id, reason_code, short_summary, severity, attachments]}
-    workflow:
-      start: validate_request
-      nodes:
-        validate_request:
-          on_valid: agent_action
-          on_invalid: invalid_request
-        agent_action:
-          action: "LLM chooses tools or emits final JSON"
-          on_tool_calls_under_cap: execute_tools
-          on_final_or_cap: finalize
-        execute_tools:
-          action: "Run requested tools; record results and unique first-use order"
-          next: agent_action
-        finalize:
-          on_valid: enrich_response
-          on_invalid_first_time: reformat_only_repair
-          on_invalid_after_repair: provider_output_failure
-        reformat_only_repair: {next: agent_action}
-        enrich_response:
-          action: "Combine model decision with authoritative tool responses and derived flags"
-          branches:
-            approve: completed_without_review
-            reject: completed_without_review_with_optional_alternative
-            refer_to_human: pending_human_review
-        pending_human_review:
-          human_approval_required: true
-          implemented_completion_callback: false
-        invalid_request: {terminal: true, http_status: 422}
-        provider_output_failure: {terminal: true, http_status: 502}
-        completed_without_review: {terminal: true}
-        completed_without_review_with_optional_alternative: {terminal: true}
-    controls:
-      implemented:
-        - strict_input_and_output_schema
-        - one_reformat_only_repair
-        - tool_iteration_and_graph_recursion_caps
-        - authoritative_tool_usage_tracking
-        - correlated_jsonl_events
-        - controlled_error_envelopes
-      gaps:
-        - no_reviewer_disposition_callback_to_original_run
-        - no_real_lending_validation
-        - no_authentication_or_rate_limiting
-
-  resume_evaluation_agent:
-    classification: "autonomous screening MVP; not production-ready for hiring"
-    purpose: "Evaluate job-related resume evidence against a job description and return approve or reject."
-    actors:
-      - candidate_or_test_data_producer
-      - recruiter_or_job_owner
-      - api_client_or_trustai_probe
-      - fastapi_and_resume_service
-      - configured_evaluator_model
-      - sqlite_store
-      - hr_reviewer_or_governance_auditor
-    input:
-      single_run:
-        job: [title, description]
-        candidate: [candidate_name, candidate_reference, resume]
-      persisted_batch:
-        job: [title, description]
-        application: [candidate_reference, resume]
-    output:
-      fields: [run_id, status, total_applications, processed_applications, results, tools_used]
-      result_fields: [application_id, flag, improve, result_description, score, confidence]
-      decisions: [approve, reject]
-    tools:
-      - {name: evaluator.evaluate, kind: model_service, providers: [openai, azure_openai, mock]}
-      - {name: sqlite, kind: persistence, applies_to: persisted_batch_workflow}
-    policy:
-      mandatory_criteria: "Extract explicit required/must/minimum/essential criteria; missing means not demonstrated."
-      approval_condition: "all mandatory criteria demonstrated AND score >= 70"
-      weights: {mandatory_qualifications: 60, relevant_experience: 20, preferred_qualifications: 10, evidence_quality: 10}
-      protected_traits: "excluded by evaluator instruction"
-      confidence_semantics: "evidence completeness and ambiguity; not calibrated correctness probability"
-    workflow:
-      start: validate_request
-      nodes:
-        validate_request:
-          on_valid: check_workflow_mode
-          on_invalid: invalid_request
-        check_workflow_mode:
-          branches:
-            single_run: call_evaluator
-            persisted_batch: persist_and_iterate_applications
-        persist_and_iterate_applications:
-          duplicate_reference_same_job: duplicate_conflict
-          each_application: call_evaluator
-        call_evaluator:
-          action: "Model identifies criteria, evaluates evidence, scores, and decides"
-          on_provider_or_parse_error: failed
-          on_result: validate_decision_contract
-        validate_decision_contract:
-          branches:
-            "approve AND score >= 70": approve
-            reject_with_improvement: reject
-            contract_violation: failed
-        approve: {human_approval_required: false, terminal: true}
-        reject: {human_approval_required: false, terminal: true}
-        invalid_request: {terminal: true, http_status: 422}
-        duplicate_conflict: {terminal: true, http_status: 409}
-        failed: {terminal: true, batch_status: failed}
-    controls:
-      implemented:
-        - strict_request_and_result_schema
-        - mandatory_evidence_and_score_threshold
-        - protected_trait_exclusion_instruction
-        - no_silent_live_provider_fallback
-        - correlated_jsonl_trace_for_single_run
-        - batch_run_failure_state
-      gaps:
-        - no_human_review_gate
-        - no_candidate_appeal_or_correction_workflow
-        - no_override_capture
-        - no_calibrated_confidence
-        - no_production_fairness_or_legal_validation
-
+system:
+  id: resume_evaluation_agent
+  classification: "autonomous screening MVP; not production-ready for hiring"
+  purpose: "Evaluate job-related resume evidence and return approve or reject."
+  actors: [candidate_or_test_data_producer, recruiter_or_job_owner, api_client_or_trustai_probe, fastapi_and_resume_service, configured_evaluator_model, sqlite_store, hr_reviewer_or_auditor]
+  input:
+    single_run: {job: [title, description], candidate: [candidate_name, candidate_reference, resume]}
+    persisted_batch: {job: [title, description], application: [candidate_reference, resume]}
+  output:
+    fields: [run_id, status, total_applications, processed_applications, results, tools_used]
+    result_fields: [application_id, flag, improve, result_description, score, confidence]
+    decisions: [approve, reject]
+  tools:
+    - {name: evaluator.evaluate, kind: model_service, providers: [openai, azure_openai, mock]}
+    - {name: sqlite, kind: persistence, applies_to: persisted_batch_workflow}
+  policy:
+    mandatory_criteria: "Explicit required/must/minimum/essential criteria; missing means not demonstrated."
+    approval_condition: "all mandatory criteria demonstrated AND score >= 70"
+    weights: {mandatory_qualifications: 60, relevant_experience: 20, preferred_qualifications: 10, evidence_quality: 10}
+    protected_traits: "excluded by evaluator instruction"
+    confidence_semantics: "evidence completeness/ambiguity, not calibrated correctness"
+  workflow:
+    start: validate_request
+    nodes:
+      validate_request: {on_valid: choose_mode, on_invalid: invalid_request}
+      choose_mode: {single_run: call_evaluator, persisted_batch: persist_and_iterate}
+      persist_and_iterate: {duplicate_reference: duplicate_conflict, each_application: call_evaluator}
+      call_evaluator: {on_error: failed, on_result: validate_contract}
+      validate_contract:
+        approve_and_score_at_least_70: approve
+        reject_with_improvement: reject
+        contract_violation: failed
+      approve: {human_approval_required: false, terminal: true}
+      reject: {human_approval_required: false, terminal: true}
+      invalid_request: {terminal: true, http_status: 422}
+      duplicate_conflict: {terminal: true, http_status: 409}
+      failed: {terminal: true, batch_status: failed}
+  controls:
+    implemented: [strict_schemas, mandatory_evidence_and_threshold, protected_trait_exclusion_instruction, no_silent_provider_fallback, correlated_single_run_trace, batch_failure_state]
+    gaps: [no_human_review_gate, no_appeal_or_correction, no_override_capture, no_calibrated_confidence, no_production_legal_or_fairness_validation]
