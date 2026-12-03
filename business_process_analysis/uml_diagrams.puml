@@ -1,0 +1,41 @@
+@startuml ResumeActivity
+title Resume Evaluation Agent - UML Activity
+start
+:Validate job + candidate;
+if (Persisted batch?) then (yes)
+  :Persist job/application;
+  if (Duplicate reference?) then (yes)
+    :HTTP 409;
+    stop
+  endif
+endif
+:Call configured evaluator;
+:Extract criteria, assess evidence, score;
+if (All mandatory evidence and score >= 70?) then (yes)
+  :Approve; improve=null;
+else (no)
+  :Reject with truthful advice;
+endif
+:Validate contract and return result;
+note right: No human approval or appeal gate.
+stop
+@enduml
+
+@startuml ResumeSequence
+title Resume Evaluation Agent - UML Sequence
+actor "Client / Recruiter" as Client
+participant API
+participant "Resume Service" as Service
+participant "Configured Evaluator" as Evaluator
+actor "HR Reviewer / Auditor" as Human
+Client -> API: POST /run(job, candidate)
+API -> Service: run_once(validated payload)
+Service -> Service: allocate run_id + trace
+Service -> Evaluator: evaluate(title, description, resume)
+Evaluator -> Evaluator: criteria + evidence + scoring
+Evaluator --> Service: decision + reason + score + confidence
+Service -> Service: validate contract + decision trace
+Service --> API: RunResults
+API --> Client: structured result
+note over Human,Client: Review is out-of-band; no override/appeal transition.
+@enduml

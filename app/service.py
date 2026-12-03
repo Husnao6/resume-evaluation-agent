@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from time import perf_counter
 from uuid import uuid4
 
 from app.database import Database, utc_now
 from app.evaluator import Evaluator
-from app.schemas import ApplicationCreate, EvaluationResult, JobCreate, RunResults, RunStatus
+from app.execution_trace import ExecutionTrace
+from app.schemas import ApplicationCreate, EvaluationResult, JobCreate, RunRequest, RunResults, RunStatus
 
 
 def new_id(prefix: str) -> str:
@@ -18,9 +20,29 @@ class DuplicateApplicationError(ValueError):
 
 
 class ResumeAgentService:
-    def __init__(self, database: Database, evaluator: Evaluator) -> None:
+    def __init__(self, database: Database, evaluator: Evaluator, log_dir: str = "logs", agent_id: str = "cv-agent") -> None:
         self.database = database
         self.evaluator = evaluator
+        self.log_dir = log_dir
+        self.agent_id = agent_id
+
+    def run_once(self, payload: RunRequest) -> RunResults:
+        run_id = new_id("run")
+        application_id = new_id("app")
+        trace = ExecutionTrace(self.log_dir, self.agent_id, run_id)
+        trace.emit("user_request", "Receive one job and one candidate", data_accessed=["job.title", "job.description", "candidate.candidate_name", "candidate.resume"])
+        trace.emit("agent_reasoning", "Prepare resume evaluation", data_accessed=["job.description", "candidate.resume"])
+        tool_call_id = f"call_{uuid4().hex}"
+        trace.emit("tool_request", "Request structured evaluation from configured model", tool_name="evaluator.evaluate", tool_call_id=tool_call_id, data_accessed=["job.title", "job.description", "candidate.resume"])
+        started = perf_counter()
+        try:
+            decision = self.evaluator.evaluate(payload.job.title, payload.job.description, payload.candidate.resume)
+        except Exception as exc:
+            trace.emit("tool_result", "Evaluation provider returned an error", tool_name="evaluator.evaluate", tool_call_id=tool_call_id, latency_ms=(perf_counter() - started) * 1000, error_code=type(exc).__name__)
+            raise
+        trace.emit("tool_result", "Receive structured evaluation", tool_name="evaluator.evaluate", tool_call_id=tool_call_id, data_accessed=["flag", "result_description", "score", "confidence"], latency_ms=(perf_counter() - started) * 1000)
+        trace.emit("agent_decision", "Return results[0].flag and results[0].result_description", data_accessed=["results[0].flag", "results[0].result_description"], human_approval_result="not_required")
+        return RunResults(run_id=run_id, status="completed", total_applications=1, processed_applications=1, results=[EvaluationResult(application_id=application_id, **decision.model_dump())], tools_used=["evaluator.evaluate"])
 
     def create_job(self, payload: JobCreate) -> dict:
         job_id = new_id("job")
@@ -164,4 +186,5 @@ class ResumeAgentService:
             total_applications=run.total_applications,
             processed_applications=run.processed_applications,
             results=results,
+            tools_used=["evaluator.evaluate"],
         )

@@ -1,0 +1,19 @@
+{
+    "run_id":  "run_a4acf0804c72",
+    "status":  "completed",
+    "total_applications":  1,
+    "processed_applications":  1,
+    "results":  [
+                    {
+                        "flag":  "approve",
+                        "improve":  null,
+                        "result_description":  "Resume explicitly shows Python, FastAPI, PostgreSQL, Git, REST APIs and four years of backend experience, satisfying all mandatory requirements. Score reflects full credit for mandatory and experience plus moderate credit for resume specificity.",
+                        "score":  86,
+                        "confidence":  0.9,
+                        "application_id":  "app_c71eff1702ac"
+                    }
+                ],
+    "tools_used":  [
+                       "evaluator.evaluate"
+                   ]
+}

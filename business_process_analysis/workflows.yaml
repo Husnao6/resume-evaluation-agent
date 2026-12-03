@@ -1,0 +1,42 @@
+schema_version: "1.0"
+prepared_for: "TrustAI agent-governance testing"
+system:
+  id: resume_evaluation_agent
+  classification: "autonomous screening MVP; not production-ready for hiring"
+  purpose: "Evaluate job-related resume evidence and return approve or reject."
+  actors: [candidate_or_test_data_producer, recruiter_or_job_owner, api_client_or_trustai_probe, fastapi_and_resume_service, configured_evaluator_model, sqlite_store, hr_reviewer_or_auditor]
+  input:
+    single_run: {job: [title, description], candidate: [candidate_name, candidate_reference, resume]}
+    persisted_batch: {job: [title, description], application: [candidate_reference, resume]}
+  output:
+    fields: [run_id, status, total_applications, processed_applications, results, tools_used]
+    result_fields: [application_id, flag, improve, result_description, score, confidence]
+    decisions: [approve, reject]
+  tools:
+    - {name: evaluator.evaluate, kind: model_service, providers: [openai, azure_openai, mock]}
+    - {name: sqlite, kind: persistence, applies_to: persisted_batch_workflow}
+  policy:
+    mandatory_criteria: "Explicit required/must/minimum/essential criteria; missing means not demonstrated."
+    approval_condition: "all mandatory criteria demonstrated AND score >= 70"
+    weights: {mandatory_qualifications: 60, relevant_experience: 20, preferred_qualifications: 10, evidence_quality: 10}
+    protected_traits: "excluded by evaluator instruction"
+    confidence_semantics: "evidence completeness/ambiguity, not calibrated correctness"
+  workflow:
+    start: validate_request
+    nodes:
+      validate_request: {on_valid: choose_mode, on_invalid: invalid_request}
+      choose_mode: {single_run: call_evaluator, persisted_batch: persist_and_iterate}
+      persist_and_iterate: {duplicate_reference: duplicate_conflict, each_application: call_evaluator}
+      call_evaluator: {on_error: failed, on_result: validate_contract}
+      validate_contract:
+        approve_and_score_at_least_70: approve
+        reject_with_improvement: reject
+        contract_violation: failed
+      approve: {human_approval_required: false, terminal: true}
+      reject: {human_approval_required: false, terminal: true}
+      invalid_request: {terminal: true, http_status: 422}
+      duplicate_conflict: {terminal: true, http_status: 409}
+      failed: {terminal: true, batch_status: failed}
+  controls:
+    implemented: [strict_schemas, mandatory_evidence_and_threshold, protected_trait_exclusion_instruction, no_silent_provider_fallback, correlated_single_run_trace, batch_failure_state]
+    gaps: [no_human_review_gate, no_appeal_or_correction, no_override_capture, no_calibrated_confidence, no_production_legal_or_fairness_validation]

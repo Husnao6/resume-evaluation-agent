@@ -10,6 +10,12 @@ class Settings:
     evaluator_mode: str
     openai_api_key: str | None
     openai_model: str
+    azure_openai_endpoint: str | None
+    azure_openai_api_key: str | None
+    azure_openai_api_version: str | None
+    azure_openai_deployment: str | None
+    execution_log_dir: str
+    agent_id: str
 
 
 def get_settings() -> Settings:
@@ -18,4 +24,10 @@ def get_settings() -> Settings:
         evaluator_mode=os.getenv("EVALUATOR_MODE", "openai").lower(),
         openai_api_key=os.getenv("OPENAI_API_KEY") or None,
         openai_model=os.getenv("OPENAI_MODEL", "gpt-5.6-terra"),
+        azure_openai_endpoint=os.getenv("AZURE_OPENAI_ENDPOINT") or None,
+        azure_openai_api_key=os.getenv("AZURE_OPENAI_API_KEY") or None,
+        azure_openai_api_version=os.getenv("AZURE_OPENAI_API_VERSION") or None,
+        azure_openai_deployment=os.getenv("AZURE_OPENAI_DEPLOYMENT") or None,
+        execution_log_dir=os.getenv("EXECUTION_LOG_DIR", "logs"),
+        agent_id=os.getenv("AGENT_ID", "cv-agent"),
     )

@@ -1,0 +1,10 @@
+{
+  "job": {
+    "title": "Python Backend Developer",
+    "description": "Required: Python, FastAPI, PostgreSQL, Git, and two years of backend experience."
+  },
+  "candidate": {
+    "candidate_name": "Synthetic Candidate",
+    "resume": "Synthetic example resume: Python backend developer with four years using FastAPI, PostgreSQL, Git, and REST APIs. This profile is fictional."
+  }
+}
